@@ -60,12 +60,12 @@
   }
 
   #weaponInfo{
-    position:absolute; left:calc(var(--safe-l) + 14px); bottom:calc(var(--safe-b) + 190px);
+    position:absolute; left:calc(var(--safe-l) + 14px); bottom:calc(var(--safe-b) + 168px);
     background:rgba(0,0,0,0.4); border-radius:10px; padding:6px 12px; font-size:13px;
   }
   #weaponInfo .wname{ font-weight:bold; }
   #matsBadge{
-    position:absolute; left:50%; bottom:calc(var(--safe-b) + 168px); transform:translateX(-50%);
+    position:absolute; left:50%; bottom:calc(var(--safe-b) + 122px); transform:translateX(-50%);
     background:rgba(0,0,0,0.4); border-radius:10px; padding:4px 10px; font-size:12px;
     display:flex; align-items:center; gap:5px;
   }
@@ -90,24 +90,33 @@
     position:fixed; inset:0; pointer-events:none; z-index:4; background:rgba(239,68,68,0);
   }
 
-  #hud .stick-zone{
-    position:absolute; bottom:0; width:50%; height:48%; pointer-events:auto;
+  #hud #dpad{
+    position:absolute; left:calc(var(--safe-l) + 12px); bottom:calc(var(--safe-b) + 20px);
+    width:138px; height:138px; display:grid;
+    grid-template-columns:44px 44px 44px; grid-template-rows:44px 44px 44px; gap:3px;
+    pointer-events:auto;
   }
-  #stick-move{ left:0; }
-  #stick-aim{ right:0; }
-  .stick-base{
-    position:absolute; width:104px; height:104px; border-radius:50%;
-    background:rgba(255,255,255,0.08); border:2px solid rgba(255,255,255,0.25);
-    bottom:calc(var(--safe-b) + 34px);
+  #hud .dbtn{
+    border:none; border-radius:12px; background:rgba(255,255,255,0.12);
+    border:2px solid rgba(255,255,255,0.3); color:#fff; font-size:20px;
+    display:flex; align-items:center; justify-content:center; pointer-events:auto;
   }
-  #stick-move .stick-base{ left:34px; }
-  #stick-aim .stick-base{ right:34px; }
-  .stick-knob{
-    position:absolute; top:50%; left:50%; width:46px; height:46px; border-radius:50%;
-    background:rgba(255,255,255,0.45); border:2px solid rgba(255,255,255,0.6);
-    transform:translate(-50%,-50%); transition:background 0.1s;
+  #hud .dbtn.active{ background:rgba(255,255,255,0.4); }
+  #dpad-up{ grid-column:2; grid-row:1; }
+  #dpad-left{ grid-column:1; grid-row:2; }
+  #dpad-right{ grid-column:3; grid-row:2; }
+  #dpad-down{ grid-column:2; grid-row:3; }
+
+  #hud #fireBtn{
+    position:absolute; right:calc(var(--safe-r) + 16px); bottom:calc(var(--safe-b) + 26px);
+    width:82px; height:82px; border-radius:50%; pointer-events:auto;
+    background:radial-gradient(circle at 35% 30%, #fca5a5, #b91c1c);
+    border:3px solid rgba(255,255,255,0.55); color:#fff; font-size:28px;
+    display:flex; align-items:center; justify-content:center;
+    box-shadow:0 4px 10px rgba(0,0,0,0.4);
   }
-  #stick-aim .stick-knob{ background:rgba(248,113,113,0.55); border-color:rgba(248,113,113,0.75); }
+  #fireBtn:active{ filter:brightness(0.85); }
+  #fireBtn.active{ filter:brightness(1.15); }
 
   #buildBtn{
     position:absolute; left:50%; bottom:calc(var(--safe-b) + 40px); transform:translateX(-50%);
@@ -174,9 +183,14 @@
   <div id="matsBadge">🪵 <span id="matsCount">100</span></div>
   <div id="pickupToast"></div>
 
-  <div id="stick-move" class="stick-zone"><div class="stick-base"><div class="stick-knob"></div></div></div>
-  <div id="stick-aim" class="stick-zone"><div class="stick-base"><div class="stick-knob"></div></div></div>
+  <div id="dpad">
+    <button id="dpad-up" class="dbtn interactive">▲</button>
+    <button id="dpad-left" class="dbtn interactive">◀</button>
+    <button id="dpad-right" class="dbtn interactive">▶</button>
+    <button id="dpad-down" class="dbtn interactive">▼</button>
+  </div>
   <button id="buildBtn" class="interactive">🔨</button>
+  <button id="fireBtn" class="interactive">🔥</button>
 </div>
 
 <div id="stormFlash"></div>
@@ -186,8 +200,8 @@
   <div class="title">BATTLE ROYALE<br>ARENA</div>
   <div class="subtitle">最後の1人になるまで生き残れ！武器を拾い、壁を建築して身を守ろう。</div>
   <ul class="rules">
-    <li>🕹 左スティックで移動</li>
-    <li>🎯 右スティックで狙う（触れると自動で発砲）</li>
+    <li>⬅➡ 左下の方向ボタンで移動</li>
+    <li>🔥 右下の発砲ボタンで最寄りの敵に自動照準して発砲</li>
     <li>🔨 中央ボタンで壁を建築（木材を消費）</li>
     <li>🎁 落ちているアイテムは自動で拾える</li>
     <li>🌩 安全地帯（ストーム）の外にいるとダメージ！</li>
@@ -496,47 +510,35 @@ function currentStormDamage(){
 }
 function inStorm(entity){ return dist(entity, STORM_CENTER) > stormRadius; }
 
-/* ---------- input: sticks ---------- */
-const sticks = {
-  move: { active:false, dx:0, dy:0, pointerId:null },
-  aim:  { active:false, dx:0, dy:0, pointerId:null },
-};
-function magOf(s){ return Math.hypot(s.dx, s.dy); }
-
-function initStick(name, zoneEl, baseEl, knobEl, maxRadius){
-  const st = sticks[name];
-  function updateFromEvent(e){
-    const r = baseEl.getBoundingClientRect();
-    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-    let dx = e.clientX - cx, dy = e.clientY - cy;
-    const d = Math.hypot(dx, dy);
-    if (d > maxRadius){ dx = (dx / d) * maxRadius; dy = (dy / d) * maxRadius; }
-    knobEl.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
-    st.dx = dx / maxRadius; st.dy = dy / maxRadius;
-  }
-  zoneEl.addEventListener("pointerdown", (e) => {
-    e.preventDefault(); ensureAudio();
-    st.active = true; st.pointerId = e.pointerId;
-    try { zoneEl.setPointerCapture(e.pointerId); } catch(err){}
-    updateFromEvent(e);
-  });
-  zoneEl.addEventListener("pointermove", (e) => {
-    if (st.active && e.pointerId === st.pointerId){ e.preventDefault(); updateFromEvent(e); }
-  });
-  function endTouch(e){
-    if (e.pointerId === st.pointerId){
-      st.active = false; st.dx = 0; st.dy = 0; st.pointerId = null;
-      knobEl.style.transform = "translate(-50%,-50%)";
-    }
-  }
-  zoneEl.addEventListener("pointerup", endTouch);
-  zoneEl.addEventListener("pointercancel", endTouch);
+/* ---------- input: d-pad + fire button ---------- */
+const keys = {};
+function wireHoldButton(el, onPress, onRelease){
+  const press = (e) => { e.preventDefault(); ensureAudio(); el.classList.add("active"); onPress(); };
+  const release = () => { el.classList.remove("active"); onRelease(); };
+  el.addEventListener("pointerdown", press);
+  el.addEventListener("pointerup", release);
+  el.addEventListener("pointercancel", release);
+  el.addEventListener("pointerleave", release);
 }
-initStick("move", document.getElementById("stick-move"), document.querySelector("#stick-move .stick-base"), document.querySelector("#stick-move .stick-knob"), 40);
-initStick("aim", document.getElementById("stick-aim"), document.querySelector("#stick-aim .stick-base"), document.querySelector("#stick-aim .stick-knob"), 40);
+wireHoldButton(document.getElementById("dpad-up"), () => keys["arrowup"] = true, () => keys["arrowup"] = false);
+wireHoldButton(document.getElementById("dpad-down"), () => keys["arrowdown"] = true, () => keys["arrowdown"] = false);
+wireHoldButton(document.getElementById("dpad-left"), () => keys["arrowleft"] = true, () => keys["arrowleft"] = false);
+wireHoldButton(document.getElementById("dpad-right"), () => keys["arrowright"] = true, () => keys["arrowright"] = false);
+
+let fireHeld = false;
+wireHoldButton(document.getElementById("fireBtn"), () => fireHeld = true, () => fireHeld = false);
+
+function nearestAliveBot(){
+  let best = null, bestD = Infinity;
+  for (const b of bots){
+    if (!b.alive) continue;
+    const d = dist(player, b);
+    if (d < bestD){ bestD = d; best = b; }
+  }
+  return best;
+}
 
 /* keyboard + mouse fallback for desktop/testing */
-const keys = {};
 window.addEventListener("keydown", (e) => {
   keys[e.key.toLowerCase()] = true;
   if (e.key === " ") { e.preventDefault(); build(); }
@@ -608,16 +610,12 @@ function updatePlayer(dt){
   updateReload(player);
 
   let mvx = 0, mvy = 0;
-  if (sticks.move.active && magOf(sticks.move) > 0.15){
-    mvx = sticks.move.dx; mvy = sticks.move.dy;
-  } else {
-    if (keys["w"] || keys["arrowup"]) mvy -= 1;
-    if (keys["s"] || keys["arrowdown"]) mvy += 1;
-    if (keys["a"] || keys["arrowleft"]) mvx -= 1;
-    if (keys["d"] || keys["arrowright"]) mvx += 1;
-    const m = Math.hypot(mvx, mvy);
-    if (m > 1){ mvx /= m; mvy /= m; }
-  }
+  if (keys["w"] || keys["arrowup"]) mvy -= 1;
+  if (keys["s"] || keys["arrowdown"]) mvy += 1;
+  if (keys["a"] || keys["arrowleft"]) mvx -= 1;
+  if (keys["d"] || keys["arrowright"]) mvx += 1;
+  const mvMag = Math.hypot(mvx, mvy);
+  if (mvMag > 1){ mvx /= mvMag; mvy /= mvMag; }
 
   player.x += mvx * PLAYER_SPEED * dt;
   player.y += mvy * PLAYER_SPEED * dt;
@@ -627,8 +625,9 @@ function updatePlayer(dt){
   clampWorld(player);
 
   let aiming = false;
-  if (sticks.aim.active && magOf(sticks.aim) > 0.15){
-    player.angle = Math.atan2(sticks.aim.dy, sticks.aim.dx);
+  if (fireHeld){
+    const target = nearestAliveBot();
+    if (target) player.angle = Math.atan2(target.y - player.y, target.x - player.x);
     aiming = true;
   } else if (mouse.active){
     player.angle = Math.atan2(mouse.y - viewH / 2, mouse.x - viewW / 2);
