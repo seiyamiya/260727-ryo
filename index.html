@@ -204,6 +204,7 @@
     <li>🔥 右下の発砲ボタンで最寄りの敵に自動照準して発砲</li>
     <li>🔨 中央ボタンで壁を建築（木材を消費）</li>
     <li>🎁 落ちているアイテムは自動で拾える</li>
+    <li>⚔ 敵同士も近づくと戦い合う。漁夫の利を狙おう</li>
     <li>🌩 安全地帯（ストーム）の外にいるとダメージ！</li>
   </ul>
   <button id="playBtn" class="bigBtn interactive">プレイ開始</button>
@@ -281,7 +282,7 @@ function vibrate(ms){ if (navigator.vibrate) navigator.vibrate(ms); }
 const WORLD = 2200;
 const STORM_CENTER = { x: WORLD / 2, y: WORLD / 2 };
 const STAGES = [
-  { wait: 18, shrink: 22, damage: 2,  from: 1600, to: 1150 },
+  { wait: 26, shrink: 22, damage: 2,  from: 1600, to: 1150 },
   { wait: 15, shrink: 20, damage: 4,  from: 1150, to: 800  },
   { wait: 12, shrink: 18, damage: 6,  from: 800,  to: 500  },
   { wait: 10, shrink: 16, damage: 9,  from: 500,  to: 260  },
@@ -296,7 +297,9 @@ const WEAPONS = [
 ];
 const PLAYER_SPEED = 235, BOT_SPEED = 165;
 const PLAYER_RADIUS = 15, BOT_RADIUS = 15, BULLET_RADIUS = 4;
-const BOT_COUNT = 9;
+const BOT_COUNT = 7;
+const BOT_SIGHT_RANGE = 420;
+const BOT_DAMAGE_MULT = 0.75;
 
 /* ---------- game state ---------- */
 let player, bots, bullets, walls, obstacles, trees, items, particles;
@@ -307,7 +310,7 @@ let cameraX = 0, cameraY = 0;
 function freshPlayer(){
   return {
     x: STORM_CENTER.x, y: STORM_CENTER.y, angle: 0,
-    hp: 100, maxHp: 100, shield: 0, maxShield: 100,
+    hp: 100, maxHp: 100, shield: 50, maxShield: 100,
     radius: PLAYER_RADIUS, alive: true,
     weaponIndex: 0, ammo: WEAPONS[0].mag, reloading: false, reloadUntil: 0, lastShot: 0,
   };
@@ -319,7 +322,7 @@ function makeBot(){
     x = rand(80, WORLD - 80); y = rand(80, WORLD - 80);
   } while (dist({x,y}, STORM_CENTER) < 700);
   return {
-    x, y, angle: rand(0, Math.PI * 2), hp: rand(55, 90), maxHp: 90, radius: BOT_RADIUS,
+    x, y, angle: rand(0, Math.PI * 2), hp: rand(40, 70), maxHp: 70, radius: BOT_RADIUS,
     alive: true, weaponIndex: Math.floor(rand(0, WEAPONS.length - 1)),
     ammo: 999, reloading: false, reloadUntil: 0, lastShot: 0,
     wanderX: x, wanderY: y, wanderUntil: 0, aimError: rand(-1, 1), strafeDir: pick([-1, 1]),
@@ -425,21 +428,23 @@ function updateReload(entity){
   }
 }
 
-function spawnBullet(entity, owner){
+function spawnBullet(entity){
   const w = weaponOf(entity);
+  const isPlayer = entity === player;
   const muzzle = entity.radius + 6;
+  const dmg = isPlayer ? w.dmg : w.dmg * BOT_DAMAGE_MULT;
   for (let i = 0; i < w.pellets; i++){
     const a = entity.angle + (Math.random() - 0.5) * w.spread * 2;
     bullets.push({
       x: entity.x + Math.cos(entity.angle) * muzzle,
       y: entity.y + Math.sin(entity.angle) * muzzle,
       vx: Math.cos(a) * w.bulletSpeed, vy: Math.sin(a) * w.bulletSpeed,
-      dmg: w.dmg, owner, traveled: 0, range: w.range, color: w.color,
+      dmg, shooter: entity, traveled: 0, range: w.range, color: w.color,
     });
   }
 }
 
-function tryFire(entity, owner){
+function tryFire(entity){
   if (!entity.alive) return;
   updateReload(entity);
   if (entity.reloading) return;
@@ -449,9 +454,9 @@ function tryFire(entity, owner){
   if (entity.ammo <= 0){ startReload(entity); return; }
   entity.lastShot = now;
   entity.ammo--;
-  spawnBullet(entity, owner);
+  spawnBullet(entity);
   sfx(w.dmg > 30 ? "shootHeavy" : "shoot");
-  if (owner === "player") vibrate(8);
+  if (entity === player) vibrate(8);
   if (entity.ammo <= 0) startReload(entity);
 }
 
@@ -475,9 +480,9 @@ function spawnHitParticles(x, y){
 let flashHitTimer = 0;
 const hitFlashEl = document.getElementById("hitFlash");
 
-function killBot(bot){
+function killBot(bot, shooter){
   bot.alive = false;
-  kills++;
+  if (shooter === player) kills++;
   if (Math.random() < 0.6){
     items.push({ type: pick(["weapon","weapon","medkit","shield","mats"]), x: bot.x, y: bot.y,
       weaponIndex: Math.floor(rand(0, WEAPONS.length)), collected:false });
@@ -634,7 +639,7 @@ function updatePlayer(dt){
     if (mouse.down) aiming = true;
   }
   if (!aiming && (mvx || mvy)) player.angle = Math.atan2(mvy, mvx);
-  if (aiming) tryFire(player, "player");
+  if (aiming) tryFire(player);
 
   if (inStorm(player)){
     damageEntity(player, currentStormDamage() * dt);
@@ -658,6 +663,20 @@ function flashStorm(on){
 }
 
 /* ---------- bot update ---------- */
+function findNearestTarget(bot){
+  let best = null, bestD = Infinity;
+  if (player.alive){
+    const d = dist(bot, player);
+    if (d < bestD){ bestD = d; best = player; }
+  }
+  for (const other of bots){
+    if (other === bot || !other.alive) continue;
+    const d = dist(bot, other);
+    if (d < bestD){ bestD = d; best = other; }
+  }
+  return { target: best, targetDist: bestD };
+}
+
 function updateBot(bot, dt){
   if (!bot.alive) return;
   updateReload(bot);
@@ -665,22 +684,21 @@ function updateBot(bot, dt){
   if (inStorm(bot)) damageEntity(bot, currentStormDamage() * dt);
   if (bot.hp <= 0){ killBot(bot); return; }
 
-  const dToPlayer = player.alive ? dist(bot, player) : Infinity;
-  const sightRange = 560;
+  const { target, targetDist } = findNearestTarget(bot);
   let mvx = 0, mvy = 0;
 
-  if (player.alive && dToPlayer < sightRange){
+  if (target && targetDist < BOT_SIGHT_RANGE){
     const desired = 230;
-    const ang = Math.atan2(player.y - bot.y, player.x - bot.x);
-    if (dToPlayer > desired + 40){ mvx = Math.cos(ang); mvy = Math.sin(ang); }
-    else if (dToPlayer < desired - 40){ mvx = -Math.cos(ang); mvy = -Math.sin(ang); }
+    const ang = Math.atan2(target.y - bot.y, target.x - bot.x);
+    if (targetDist > desired + 40){ mvx = Math.cos(ang); mvy = Math.sin(ang); }
+    else if (targetDist < desired - 40){ mvx = -Math.cos(ang); mvy = -Math.sin(ang); }
     else {
       const perp = ang + Math.PI / 2;
       mvx = Math.cos(perp) * bot.strafeDir; mvy = Math.sin(perp) * bot.strafeDir;
       if (Math.random() < 0.01) bot.strafeDir *= -1;
     }
     bot.angle = ang + Math.sin(performance.now() / 220 + bot.aimError * 10) * 0.09 + (Math.random() - 0.5) * 0.14;
-    tryFire(bot, "bot");
+    tryFire(bot);
   } else {
     if (performance.now() > bot.wanderUntil){
       bot.wanderX = clamp(bot.x + rand(-260, 260), 60, WORLD - 60);
@@ -730,19 +748,19 @@ function updateBullets(dt){
       }
       if (hitRock) break;
 
-      if (b.owner === "player"){
+      if (b.shooter !== player && player.alive && dist(b, player) < player.radius + BULLET_RADIUS){
+        damageEntity(player, b.dmg); b.dead = true; sfx("hit"); vibrate(20);
+        flashHit();
+      }
+      if (!b.dead){
         for (const bot of bots){
-          if (!bot.alive) continue;
+          if (!bot.alive || bot === b.shooter) continue;
           if (dist(b, bot) < bot.radius + BULLET_RADIUS){
-            damageEntity(bot, b.dmg); b.dead = true; sfx("hit");
-            if (bot.hp <= 0) killBot(bot);
+            damageEntity(bot, b.dmg); b.dead = true;
+            if (b.shooter === player) sfx("hit");
+            if (bot.hp <= 0) killBot(bot, b.shooter);
             break;
           }
-        }
-      } else if (b.owner === "bot" && player.alive){
-        if (dist(b, player) < player.radius + BULLET_RADIUS){
-          damageEntity(player, b.dmg); b.dead = true; sfx("hit"); vibrate(20);
-          flashHit();
         }
       }
       if (b.dead) break;
@@ -906,7 +924,7 @@ function draw(){
   ctx.globalAlpha = 1;
 
   for (const b of bullets){
-    ctx.fillStyle = b.owner === "player" ? (b.color || "#fde047") : "#f87171";
+    ctx.fillStyle = b.shooter === player ? (b.color || "#fde047") : "#f87171";
     ctx.beginPath(); ctx.arc(b.x, b.y, BULLET_RADIUS, 0, Math.PI * 2); ctx.fill();
   }
 
