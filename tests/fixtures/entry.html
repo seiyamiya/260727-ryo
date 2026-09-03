@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"><title>競走馬検索｜JRA</title></head><body>
+
+<h1>データファイル</h1>
+<form name="searchForm" action="/JRADB/accessU.html" method="post">
+  <p>馬名から競走馬を検索できます。</p>
+  <input type="hidden" name="cname" value="pw01dli00/F3">
+  <input type="hidden" name="sponsor" value="jra">
+  <label for="bamei">馬名</label>
+  <input type="text" id="bamei" name="bamei" size="24" value="">
+  <select name="kubun"><option value="1" selected>前方一致</option><option value="2">完全一致</option></select>
+  <input type="submit" value="検索">
+</form>
+<form action="/other.html" method="get">
+  <input type="text" name="q"><input type="submit" value="サイト内検索">
+</form>
+</body></html>

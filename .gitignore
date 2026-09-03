@@ -1,0 +1,4 @@
+# JRA から取得した HTML のキャッシュ(再取得可能なので追跡しない)
+.cache_jra/
+__pycache__/
+*.pyc
